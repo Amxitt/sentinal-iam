@@ -1,0 +1,326 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+  LOCKED
+}
+
+enum MFAType {
+  TOTP
+  EMAIL
+  SMS
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AccessRequestStatus {
+  PENDING
+  EVALUATED
+  COMPLETED
+  EXPIRED
+}
+
+enum AccessDecision {
+  ALLOW
+  DENY
+  REQUIRE_MFA
+}
+
+enum ResourceClassification {
+  PUBLIC
+  INTERNAL
+  CONFIDENTIAL
+  RESTRICTED
+}
+
+enum AnchorStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+}
+
+// IAM MODULE
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique
+  username     String     @unique
+  displayName  String
+  passwordHash String
+  status       UserStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sessions             Session[]
+  mfaFactors           MFAFactor[]
+  devices              Device[]
+  userRoles            UserRole[]       @relation("UserRoles")
+  roleAssignmentsMade UserRole[]       @relation("RoleAssignedBy")
+  accessRequests       AccessRequest[]
+  auditEvents          AuditEvent[]
+
+  @@index([status])
+}
+
+model Session {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  deviceId   String?  @db.Uuid
+  tokenHash  String   @unique
+  ipAddress  String?
+  userAgent  String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime @default(now())
+
+  user         User           @relation(fields: [userId], references: [id])
+  device       Device?        @relation(fields: [deviceId], references: [id])
+  accessRequests AccessRequest[]
+  auditEvents  AuditEvent[]
+
+  @@index([userId])
+  @@index([deviceId])
+  @@index([expiresAt])
+}
+
+model MFAFactor {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  type       MFAType
+  label      String?
+  secret     String?
+  verifiedAt DateTime?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+model Device {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @db.Uuid
+  deviceFingerprint String
+  platform          String?
+  lastSeenAt        DateTime?
+  enrolledAt        DateTime @default(now())
+
+  user        User         @relation(fields: [userId], references: [id])
+  sessions    Session[]
+  auditEvents AuditEvent[]
+
+  @@unique([userId, deviceFingerprint])
+  @@index([userId])
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique
+  description String?
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  resourceId  String   @db.Uuid
+  action      String
+  description String?
+
+  resource         Resource         @relation(fields: [resourceId], references: [id])
+  rolePermissions RolePermission[]
+
+  @@unique([resourceId, action])
+  @@index([resourceId])
+}
+
+model Resource {
+  id             String                @id @default(uuid()) @db.Uuid
+  name           String
+  slug           String                @unique
+  description    String?
+  classification ResourceClassification @default(INTERNAL)
+  createdAt      DateTime              @default(now())
+
+  permissions    Permission[]
+  accessRequests AccessRequest[]
+}
+
+model UserRole {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @db.Uuid
+  roleId            String   @db.Uuid
+  assignedByUserId  String?  @db.Uuid
+  assignedAt        DateTime @default(now())
+  expiresAt         DateTime?
+
+  user       User  @relation("UserRoles", fields: [userId], references: [id])
+  role       Role  @relation(fields: [roleId], references: [id])
+  assignedBy User? @relation("RoleAssignedBy", fields: [assignedByUserId], references: [id])
+
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+}
+
+model RolePermission {
+  id           String   @id @default(uuid()) @db.Uuid
+  roleId       String   @db.Uuid
+  permissionId String   @db.Uuid
+  assignedAt   DateTime @default(now())
+
+  role       Role       @relation(fields: [roleId], references: [id])
+  permission Permission @relation(fields: [permissionId], references: [id])
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@index([permissionId])
+}
+
+
+// ZERO TRUST MODULE
+
+
+model AccessRequest {
+  id              String              @id @default(uuid()) @db.Uuid
+  userId          String              @db.Uuid
+  sessionId       String              @db.Uuid
+  resourceId      String              @db.Uuid
+  requestedAction String
+  status          AccessRequestStatus @default(PENDING)
+  requestedAt     DateTime            @default(now())
+
+  user            User             @relation(fields: [userId], references: [id])
+  session         Session          @relation(fields: [sessionId], references: [id])
+  resource        Resource         @relation(fields: [resourceId], references: [id])
+  riskAssessments RiskAssessment[]
+  policyDecisions PolicyDecision[]
+  auditEvents     AuditEvent[]
+
+  @@index([userId])
+  @@index([sessionId])
+  @@index([resourceId])
+  @@index([requestedAt])
+}
+
+model RiskAssessment {
+  id              String    @id @default(uuid()) @db.Uuid
+  accessRequestId String    @db.Uuid
+  riskScore       Int
+  riskLevel       RiskLevel
+  signals         Json
+  assessedAt      DateTime  @default(now())
+
+  accessRequest   AccessRequest    @relation(fields: [accessRequestId], references: [id])
+  policyDecisions PolicyDecision[]
+
+  @@index([accessRequestId])
+}
+
+model Policy {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  version     Int      @default(1)
+  priority    Int      @default(100)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  rules           PolicyRule[]
+  policyDecisions PolicyDecision[]
+
+  @@index([isActive, priority])
+}
+
+model PolicyRule {
+  id        String         @id @default(uuid()) @db.Uuid
+  policyId  String         @db.Uuid
+  name      String
+  condition Json
+  effect    AccessDecision
+  priority  Int            @default(100)
+  isEnabled Boolean        @default(true)
+
+  policy Policy @relation(fields: [policyId], references: [id])
+
+  @@index([policyId, priority])
+}
+
+model PolicyDecision {
+  id                String         @id @default(uuid()) @db.Uuid
+  accessRequestId   String         @db.Uuid
+  policyId          String         @db.Uuid
+  riskAssessmentId  String?        @db.Uuid
+  decision          AccessDecision
+  reason            String
+  decidedAt         DateTime       @default(now())
+
+  accessRequest  AccessRequest   @relation(fields: [accessRequestId], references: [id])
+  policy         Policy          @relation(fields: [policyId], references: [id])
+  riskAssessment RiskAssessment? @relation(fields: [riskAssessmentId], references: [id])
+
+  @@index([accessRequestId])
+  @@index([policyId])
+}
+
+// ==========================================
+// AUDIT MODULE
+// ==========================================
+
+model AuditEvent {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String?  @db.Uuid
+  sessionId       String?  @db.Uuid
+  deviceId        String?  @db.Uuid
+  accessRequestId String?  @db.Uuid
+  eventType       String
+  action          String
+  metadata        Json?
+  createdAt       DateTime @default(now())
+
+  user          User?          @relation(fields: [userId], references: [id])
+  session       Session?       @relation(fields: [sessionId], references: [id])
+  device        Device?        @relation(fields: [deviceId], references: [id])
+  accessRequest AccessRequest? @relation(fields: [accessRequestId], references: [id])
+  blockchainAnchor BlockchainAnchor?
+
+  @@index([userId])
+  @@index([accessRequestId])
+  @@index([eventType])
+  @@index([createdAt])
+}
+
+model BlockchainAnchor {
+  id              String       @id @default(uuid()) @db.Uuid
+  auditEventId    String       @unique @db.Uuid
+  contentHash     String
+  network         String
+  transactionHash String?
+  blockNumber     BigInt?
+  status          AnchorStatus @default(PENDING)
+  anchoredAt      DateTime?
+
+  auditEvent AuditEvent @relation(fields: [auditEventId], references: [id])
+
+  @@index([status])
+  @@index([transactionHash])
+}

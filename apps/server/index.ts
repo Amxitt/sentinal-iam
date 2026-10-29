@@ -1,0 +1,50 @@
+import "dotenv/config";
+import express from "express";
+import authRouter from "./src/routes/auth.route.js";
+import { authenticateSession } from "./src/middleware/auth.middleware.js";
+import { requirePermission } from "./src/middleware/authorize.middleware.js";
+import roleRouter from "./src/routes/role.routes.js";
+
+const app = express();
+
+app.use(express.json());
+
+app.get("/health", (_req, res) => {
+  res.status(200).json({
+    status: "healthy",
+    service: "ZTA-IAM API",
+  });
+});
+
+app.use("/api/auth", authRouter);
+
+app.get("/api/auth/session", authenticateSession, (req, res) => {
+  return res.status(200).json({
+    message: "Session authenticated successfully",
+    auth: req.auth,
+  });
+});
+
+app.get(
+  "/api/test/audit-logs",
+  authenticateSession,
+  requirePermission("audit-logs", "READ"),
+  (_req, res) => {
+    return res.status(200).json({
+      message: "You have permission to read audit logs",
+    });
+  }
+);
+
+app.use("/api/roles", roleRouter);
+
+const PORT = process.env.PORT || 3001;
+
+console.log(
+  "DATABASE_URL loaded:",
+  Boolean(process.env.DATABASE_URL)
+);
+
+app.listen(PORT, () => {
+  console.log(`Server running on http://localhost:${PORT}`);
+});
