@@ -8,6 +8,10 @@ import type {
   SessionAuthInfo,
 } from "@/types/zta";
 
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL ?? ""
+).replace(/\/$/, "");
+
 export class ApiError extends Error {
   status: number;
   details?: unknown;
@@ -33,7 +37,7 @@ async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(path, {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers,
     cache: "no-store",
