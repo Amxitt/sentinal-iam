@@ -4,10 +4,12 @@ import authRouter from "./src/routes/auth.route.js";
 import { authenticateSession } from "./src/middleware/auth.middleware.js";
 import { requirePermission } from "./src/middleware/authorize.middleware.js";
 import roleRouter from "./src/routes/role.routes.js";
+import accessRequestRouter from "./src/routes/access-request.route.js";
 
 const app = express();
 
 app.use(express.json());
+app.use("/api/access-requests", accessRequestRouter);
 
 app.get("/health", (_req, res) => {
   res.status(200).json({

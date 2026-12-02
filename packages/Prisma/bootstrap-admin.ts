@@ -3,7 +3,7 @@ import "dotenv/config";
 import { prisma, pool } from "./index.js";
 
 async function main() {
-  const email = "rbac@example.com";
+  const email = "admin@example.com";
 
   const user = await prisma.user.findUnique({
     where: { email },

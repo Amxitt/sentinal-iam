@@ -16,18 +16,22 @@ const roleDefinitions = [
   {
     name: "SUPER_ADMIN",
     description: "Full system administration",
+    isSystem: true,
   },
   {
     name: "SECURITY_ADMIN",
     description: "Manages security configuration",
+    isSystem: true,
   },
   {
     name: "SECURITY_ANALYST",
     description: "Monitors security events and access activity",
+    isSystem: true,
   },
   {
     name: "EMPLOYEE",
     description: "Standard organizational user",
+    isSystem: true,
   },
 ];
 
@@ -78,10 +82,13 @@ async function main() {
 
   for (const role of roleDefinitions) {
     const created = await prisma.role.upsert({
-      where: { name: role.name },
-      update: { description: role.description },
-      create: role,
-    });
+    where: { name: role.name },
+    update: {
+      description: role.description,
+      isSystem: role.isSystem,
+    },
+    create: role,
+  });
 
     roleIds[role.name] = created.id;
   }

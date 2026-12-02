@@ -205,8 +205,10 @@ model AccessRequest {
   sessionId       String              @db.Uuid
   resourceId      String              @db.Uuid
   requestedAction String
+  reason          String?
   status          AccessRequestStatus @default(PENDING)
   requestedAt     DateTime            @default(now())
+
 
   user            User             @relation(fields: [userId], references: [id])
   session         Session          @relation(fields: [sessionId], references: [id])
