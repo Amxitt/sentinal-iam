@@ -1,5 +1,6 @@
 
 import { prisma } from "@repo/db";
+import { createAuditEvent } from "./audit.service.js";
 
 interface CreateAccessRequestInput {
   userId: string;
@@ -33,18 +34,30 @@ export async function createAccessRequest(
     throw new Error("INVALID_SESSION");
   }
 
-  return prisma.accessRequest.create({
-    data: {
-      userId: input.userId,
-      sessionId: input.sessionId,
-      resourceId: input.resourceId,
-      requestedAction: input.requestedAction,
-      reason: input.reason,
-    },
-    include: {
-      resource: true,
-    },
-  });
+ const accessRequest = await prisma.accessRequest.create({
+  data: {
+    userId: input.userId,
+    sessionId: input.sessionId,
+    resourceId: input.resourceId,
+    requestedAction: input.requestedAction,
+    reason: input.reason,
+  },
+  include: { resource: true },
+});
+
+await createAuditEvent({
+  userId: input.userId,
+  sessionId: input.sessionId,
+  accessRequestId: accessRequest.id,
+  eventType: "ACCESS_REQUEST",
+  action: "CREATED",
+  metadata: {
+    resource: accessRequest.resource.slug,
+    requestedAction: input.requestedAction,
+  },
+});
+
+return accessRequest;
 }
 
 export async function getUserAccessRequests(userId: string) {

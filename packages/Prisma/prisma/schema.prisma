@@ -73,6 +73,7 @@ model User {
   roleAssignmentsMade UserRole[]       @relation("RoleAssignedBy")
   accessRequests       AccessRequest[]
   auditEvents          AuditEvent[]
+  mfaChallenges MFAChallenge[]
 
   @@index([status])
 }
@@ -110,6 +111,24 @@ model MFAFactor {
   user User @relation(fields: [userId], references: [id])
 
   @@index([userId])
+}
+
+model MFAChallenge {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  accessRequestId String @db.Uuid
+  otpHash     String
+  expiresAt   DateTime
+  verifiedAt  DateTime?
+  attempts    Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  ser User @relation(fields: [userId], references: [id])
+  accessRequest AccessRequest @relation(fields: [accessRequestId], references: [id])
+
+  @@index([userId])
+  @@index([accessRequestId])
+  @@index([expiresAt])
 }
 
 model Device {
@@ -216,6 +235,7 @@ model AccessRequest {
   riskAssessments RiskAssessment[]
   policyDecisions PolicyDecision[]
   auditEvents     AuditEvent[]
+  mfaChallenges MFAChallenge[]
 
   @@index([userId])
   @@index([sessionId])
@@ -320,9 +340,26 @@ model BlockchainAnchor {
   blockNumber     BigInt?
   status          AnchorStatus @default(PENDING)
   anchoredAt      DateTime?
+  batchId   String?     @db.Uuid
+  leafIndex Int?
+  batch     MerkleBatch? @relation(fields: [batchId], references: [id])
 
   auditEvent AuditEvent @relation(fields: [auditEventId], references: [id])
 
   @@index([status])
   @@index([transactionHash])
+}
+
+model MerkleBatch {
+  id              String       @id @default(uuid()) @db.Uuid
+  merkleRoot      String       @unique
+  network         String       @default("LOCAL")
+  status          AnchorStatus @default(PENDING)
+  transactionHash String?
+  blockNumber     BigInt?
+  eventCount      Int
+  createdAt       DateTime     @default(now())
+  anchoredAt      DateTime?
+
+  anchors BlockchainAnchor[]
 }

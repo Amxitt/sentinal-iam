@@ -5,4 +5,5 @@ allowBuilds:
   '@prisma/engines': false
   bcrypt: false
   esbuild: true
+  keccak: false
   prisma: false

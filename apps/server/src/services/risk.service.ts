@@ -1,6 +1,6 @@
-
 import { prisma } from "@repo/db";
-import type { Prisma, RiskLevel } from "@repo/db";
+import type { RiskLevel } from "@repo/db";
+import { createAuditEvent } from "./audit.service.js";
 
 function getRiskLevel(score: number): RiskLevel {
   if (score >= 75) return "CRITICAL";
@@ -9,7 +9,11 @@ function getRiskLevel(score: number): RiskLevel {
   return "LOW";
 }
 
-export async function assessAccessRequest(requestId: string) {
+export async function assessAccessRequest(
+  requestId: string,
+  userId: string
+) {
+  // 1. Fetch access request
   const request = await prisma.accessRequest.findUnique({
     where: { id: requestId },
     include: {
@@ -20,18 +24,34 @@ export async function assessAccessRequest(requestId: string) {
     },
   });
 
+  // 2. Check existence
   if (!request) {
     throw new Error("ACCESS_REQUEST_NOT_FOUND");
   }
 
+  // 3. Check ownership
+  if (request.userId !== userId) {
+    throw new Error("ACCESS_REQUEST_FORBIDDEN");
+  }
+
+    const existingAssessment = await prisma.riskAssessment.findFirst({
+    where: { accessRequestId: request.id },
+    });
+
+    if (existingAssessment) {
+    throw new Error("RISK_ALREADY_ASSESSED");
+  }
+
+  // 4. Check request status
   if (request.status !== "PENDING") {
     throw new Error("REQUEST_ALREADY_EVALUATED");
   }
 
-    let score = 0;
+  let score = 0;
 
-    const signals: Record<string, string | number> = {};
-  // Device familiarity
+  const signals: Record<string, string | number> = {};
+
+  // 5. Device familiarity
   if (!request.session.deviceId) {
     score += 25;
     signals.device = "UNKNOWN_DEVICE";
@@ -39,7 +59,7 @@ export async function assessAccessRequest(requestId: string) {
     signals.device = "RECOGNIZED_DEVICE";
   }
 
-  // IP familiarity
+  // 6. IP familiarity
   const previousSessions = await prisma.session.findMany({
     where: {
       userId: request.userId,
@@ -67,7 +87,7 @@ export async function assessAccessRequest(requestId: string) {
     signals.ip = "FAMILIAR_IP";
   }
 
-  // Resource sensitivity
+  // 7. Resource sensitivity
   const classification = request.resource.classification;
 
   const classificationScores = {
@@ -83,16 +103,33 @@ export async function assessAccessRequest(requestId: string) {
   signals.resourceClassification = classification;
   signals.resourceRiskScore = resourceScore;
 
+  // 8. Calculate final risk
   score = Math.min(score, 100);
 
   const riskLevel = getRiskLevel(score);
 
-  return prisma.riskAssessment.create({
-    data: {
-      accessRequestId: request.id,
-      riskScore: score,
-      riskLevel,
-      signals,
-    },
-  });
+  // 9. Save assessment
+  const assessment = await prisma.riskAssessment.create({
+  data: {
+    accessRequestId: request.id,
+    riskScore: score,
+    riskLevel,
+    signals,
+  },
+});
+
+await createAuditEvent({
+  userId: request.userId,
+  sessionId: request.sessionId,
+  accessRequestId: request.id,
+  eventType: "RISK_ASSESSMENT",
+  action: "COMPLETED",
+  metadata: {
+    riskScore: score,
+    riskLevel,
+    signals,
+  },
+});
+
+return assessment;
 }

@@ -63,6 +63,54 @@ const permissionDefinitions = [
   ["confidential-reports", "READ"],
 ] as const;
 
+const policyDefinitions = [
+  {
+    name: "Critical Risk Policy",
+    description: "Denies access requests classified as critical risk",
+    priority: 1,
+    rules: [
+      {
+        name: "Deny Critical Risk",
+        condition: { riskLevel: "CRITICAL" },
+        effect: "DENY" as const,
+        priority: 1,
+      },
+    ],
+  },
+  {
+    name: "High Risk Policy",
+    description: "Requires MFA for high-risk access requests",
+    priority: 2,
+    rules: [
+      {
+        name: "Require MFA for High Risk",
+        condition: { riskLevel: "HIGH" },
+        effect: "REQUIRE_MFA" as const,
+        priority: 1,
+      },
+    ],
+  },
+  {
+    name: "Standard Risk Policy",
+    description: "Requires MFA for medium risk and allows low-risk requests",
+    priority: 3,
+    rules: [
+      {
+        name: "Require MFA for Medium Risk",
+        condition: { riskLevel: "MEDIUM" },
+        effect: "REQUIRE_MFA" as const,
+        priority: 1,
+      },
+      {
+        name: "Allow Low Risk",
+        condition: { riskLevel: "LOW" },
+        effect: "ALLOW" as const,
+        priority: 2,
+      },
+    ],
+  },
+];
+
 async function main() {
   // 1. Create resources
   const resourceIds: Record<string, string> = {};
@@ -170,7 +218,42 @@ for (const [roleName, permissions] of Object.entries(assignments)) {
   }
 }
 
-  console.log("RBAC seed completed successfully!");
+  // 7. Seed default policies and their rules
+for (const policyDefinition of policyDefinitions) {
+  const { rules, ...policyData } = policyDefinition;
+
+  const existingPolicy = await prisma.policy.findFirst({
+    where: { name: policyData.name },
+  });
+
+  const policy = existingPolicy
+    ? await prisma.policy.update({
+        where: { id: existingPolicy.id },
+        data: {
+          description: policyData.description,
+          priority: policyData.priority,
+          isActive: true,
+        },
+      })
+    : await prisma.policy.create({
+        data: policyData,
+      });
+
+  // Replace rules belonging to this default policy
+  await prisma.policyRule.deleteMany({
+    where: { policyId: policy.id },
+  });
+
+  await prisma.policyRule.createMany({
+    data: rules.map((rule) => ({
+      ...rule,
+      policyId: policy.id,
+      condition: rule.condition,
+    })),
+  });
+}
+
+console.log("RBAC and policy seed completed successfully!");
 }
 
 main()
